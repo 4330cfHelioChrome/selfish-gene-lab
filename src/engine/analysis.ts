@@ -5,27 +5,36 @@ export type Verdict =
   | { kind: 'stable' }
   /** Nothing beats it, but another strategy does equally well beside it. */
   | { kind: 'tied'; by: number }
+  /** The payoffs depend on chance and the difference is within the sampling error. */
+  | { kind: 'unclear'; by: number }
   | { kind: 'invaded'; by: number };
 
 /**
  * Maynard Smith's test for an evolutionarily stable strategy, against every
  * other strategy in the table, assuming random meetings.
  */
-export function verdicts({ rows, exact }: PayoffTable): Verdict[] {
-  // Sampled payoffs carry noise, so small differences count as ties.
-  const near = spread(rows) * (exact ? 1e-9 : 0.01);
+export function verdicts({ rows, errors }: PayoffTable): Verdict[] {
+  const tiny = spread(rows) * 1e-9;
   return rows.map((row, i): Verdict => {
     let tied = -1;
+    let unclear = false;
+    const margin = (...e: number[]) => tiny + 3 * Math.hypot(...e);
     for (let j = 0; j < rows.length; j++) {
       if (j === i) continue;
       const lead = rows[j][i] - row[i];
+      const near = margin(errors[j][i], errors[i][i]);
       if (lead > near) return { kind: 'invaded', by: j };
       if (lead < -near) continue;
       const second = rows[j][j] - row[j];
-      if (second > near) return { kind: 'invaded', by: j };
-      if (second >= -near) tied = j;
+      const nearSecond = margin(errors[j][j], errors[i][j]);
+      const sampled = near > tiny;
+      if (second > nearSecond && !sampled) return { kind: 'invaded', by: j };
+      if (second >= -nearSecond || sampled) {
+        tied = j;
+        unclear = sampled || nearSecond > tiny;
+      }
     }
-    return tied >= 0 ? { kind: 'tied', by: tied } : { kind: 'stable' };
+    return tied >= 0 ? { kind: unclear ? 'unclear' : 'tied', by: tied } : { kind: 'stable' };
   });
 }
 
@@ -57,7 +66,9 @@ export function balance({ rows, cols }: PayoffTable, twoSided: boolean): Balance
 export type Trend =
   | { kind: 'early' | 'changing' }
   | { kind: 'won'; winner: number }
-  | { kind: 'settled'; shares: number[] };
+  | { kind: 'settled'; shares: number[] }
+  /** Keeps swinging back and forth across the given average. */
+  | { kind: 'swinging'; shares: number[] };
 
 /** Reads the recent history of one population: shares per generation. */
 export function trend(history: number[][]): Trend {
@@ -75,5 +86,19 @@ export function trend(history: number[][]): Trend {
     return Math.max(...values) - Math.min(...values);
   });
   const steady = now.every((v, i) => Math.abs(v - before[i]) < 0.03 && span[i] < 0.22);
-  return steady ? { kind: 'settled', shares: now } : { kind: 'changing' };
+  if (steady) return { kind: 'settled', shares: now };
+
+  // Swinging: the most common strategy keeps crossing its own average by a clear margin.
+  const window = history.slice(-500);
+  const average = mean(window);
+  const lead = average.indexOf(Math.max(...average));
+  let crossings = 0;
+  let above: boolean | null = null;
+  for (const s of window) {
+    const off = s[lead] - average[lead];
+    if (Math.abs(off) < 0.05 || off > 0 === above) continue;
+    if (above !== null) crossings++;
+    above = off > 0;
+  }
+  return crossings >= 4 ? { kind: 'swinging', shares: average } : { kind: 'changing' };
 }
