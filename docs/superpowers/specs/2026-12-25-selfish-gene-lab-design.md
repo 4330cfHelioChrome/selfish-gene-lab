@@ -3,10 +3,11 @@
 **Intent:** let anyone run the survival-strategy models described in *The Selfish Gene* and watch which strategies last. Users can write strategies in JavaScript and set the environment.
 
 **Goals**
-- Four models: Hawk–Dove (ch. 5), Battle of the Sexes (ch. 9), Reciprocal Altruism (ch. 10), Prisoner's Dilemma (ch. 12).
+- Five models: Hawk–Dove and War of Attrition (ch. 5), Battle of the Sexes (ch. 9), Reciprocal Altruism (ch. 10), Prisoner's Dilemma (ch. 12).
 - Every strategy, built-in or custom, is a `decide(ctx)` function. Built-ins can be copied and edited.
 - Environment: payoffs, population size, well-mixed or grid neighbours, kin meeting, selection strength, mutation, mistakes, chance, seed.
 - Show individuals, shares over time, the payoff table, and which strategies resist invasion.
+- Show single matches move by move, let users release or draw strategies mid-run, and explain each scenario.
 - Share a setup as a link. Host as a static site on GitHub Pages through Actions.
 
 **Non-goals:** accounts, server storage, quoting the book.
@@ -23,4 +24,6 @@
 - The interface and favicon are monochrome. Shape, tone and line pattern identify strategies.
 - User code runs in an inline Web Worker, which inherits the page's Content Security Policy (`connect-src 'none'`). It is stopped after 4 seconds without progress.
 - Growth is exponential in payoff, divided by the payoff spread. The two sexes update alternately, so their cycle neither grows nor shrinks artificially.
-- Book payoffs where the book gives them (win 50, injury 100, time 10; offspring 15, raising 20, courtship 3; tournament 5/3/1/0). Reciprocal Altruism numbers are ours.
+- Book payoffs where the book gives them (win 50, injury 100, time 10; offspring 15, raising 20, courtship 3; tournament 5/3/1/0). Reciprocal Altruism and War of Attrition numbers are ours.
+- Hawk–Dove pairs play once in each seat, so strategies can depend on who was there first.
+- Invasion verdicts allow three standard errors when payoffs are sampled.
