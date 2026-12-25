@@ -1,6 +1,6 @@
 import { svg } from './dom';
 
-/** One shape per colour slot, so identity never rests on colour alone. Drawn in a 20x20 box. */
+/** One shape per slot. The interface is monochrome, so shape is what identifies a strategy. Drawn in a 20x20 box. */
 const SHAPES = [
   'M10 3a7 7 0 1 0 0 14a7 7 0 1 0 0-14Z', // disc
   'M10 2.5L18 16.5H2Z', // triangle
@@ -12,11 +12,12 @@ const SHAPES = [
   'M5.5 2L10 6.5L14.5 2L18 5.5L13.5 10L18 14.5L14.5 18L10 13.5L5.5 18L2 14.5L6.5 10L2 5.5Z', // cross
 ];
 
-/** Colour steps for the dark field, in slot order. */
-const FIELD = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'];
+/** Line pattern per slot. The first two differ by tone alone. */
+export const DASHES = ['', '', '9 4', '2 3', '14 4 2 4', '5 3', '1 5', '18 6'];
 
-export function glyph(slot: number): SVGElement {
-  const el = svg('svg', { viewBox: '0 0 20 20', class: 'glyph', 'aria-hidden': 'true' });
+/** Extra attributes place the glyph inside a chart. */
+export function glyph(slot: number, place: Record<string, number> = {}): SVGElement {
+  const el = svg('svg', { viewBox: '0 0 20 20', class: 'glyph', 'aria-hidden': 'true', ...place });
   el.append(svg('path', { d: SHAPES[slot], fill: `var(--series-${slot + 1})`, 'fill-rule': 'evenodd' }));
   return el;
 }
@@ -29,6 +30,7 @@ export function drawField(canvas: HTMLCanvasElement, cells: Uint8Array, slots: n
   const ctx = canvas.getContext('2d')!;
   ctx.clearRect(0, 0, width, width);
   const cell = width / size;
+  const style = getComputedStyle(canvas);
   const sprites = slots.map((slot) => {
     const sprite = document.createElement('canvas');
     sprite.width = sprite.height = Math.ceil(cell);
@@ -36,7 +38,7 @@ export function drawField(canvas: HTMLCanvasElement, cells: Uint8Array, slots: n
     const scale = (cell / 20) * 0.84;
     s.translate(cell * 0.08, cell * 0.08);
     s.scale(scale, scale);
-    s.fillStyle = FIELD[slot];
+    s.fillStyle = style.getPropertyValue(`--series-${slot + 1}`);
     s.fill(new Path2D(SHAPES[slot]), 'evenodd');
     return sprite;
   });
