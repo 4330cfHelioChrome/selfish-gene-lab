@@ -26,14 +26,19 @@
       <section class="stage" aria-label="Simulation">
         <div class="dark">
           <div id="fields"></div>
-          <p id="readout" aria-live="off"></p>
+          <p id="readout"></p>
+          <p id="average"></p>
         </div>
         <div class="transport">
-          <button id="play" class="primary">Play</button>
-          <button id="step">Step</button>
-          <button id="restart">Restart</button>
+          <button id="play" class="primary" title="Space">Play</button>
+          <button id="step" title="Right arrow">Step</button>
+          <button id="restart" title="R">Restart</button>
           <span id="generation"></span>
           <div id="speed"></div>
+        </div>
+        <div>
+          <h2>Interfere</h2>
+          <div id="release"></div>
         </div>
       </section>
       <section class="results">
@@ -41,9 +46,13 @@
         <details id="data">
           <summary>Show the numbers</summary>
           <div class="scroll" tabindex="0"><table id="data-table"></table></div>
+          <button id="save">Save all generations as CSV</button>
         </details>
         <h2>What each meeting pays</h2>
         <div id="payoffs"></div>
+        <h2>Watch a match</h2>
+        <div id="match-picker"></div>
+        <div id="match" aria-live="polite"></div>
       </section>
       <aside aria-label="Setup">
         <div id="scenario"></div>
