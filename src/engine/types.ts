@@ -18,6 +18,8 @@ export interface Context {
   random: () => number;
   /** Battle of the Sexes only. */
   phase?: 'courtship' | 'parenting';
+  /** Hawk–Dove only: whether you were here first. */
+  resident?: boolean;
 }
 
 export type Decide = (ctx: Context) => string;
@@ -60,6 +62,8 @@ export interface Environment {
 
 export interface Scenario {
   name: string;
+  /** What to watch for. */
+  note: string;
   mix: Record<string, number>;
   rules?: Rules;
   env?: Partial<Environment>;
@@ -73,10 +77,16 @@ export interface Model {
   sides: { name: string; moves: string[] }[];
   /** Shown beside the code editor. */
   guide: string[];
+  /** Fields of ctx that only this model has, with a description. */
+  extras?: [string, string][];
   template: string[];
   rules: RuleDef[];
   strategies: StrategySource[];
   scenarios: Scenario[];
+  /** The first player has a special role, so every pair also plays with seats swapped. */
+  seats?: boolean;
+  /** Matches per pair when chance is involved. Default 80. */
+  samples?: number;
   play: (a: Ask, b: Ask, rules: Rules, rng: Rng) => [number, number];
 }
 
@@ -84,8 +94,8 @@ export interface Model {
 export interface PayoffTable {
   rows: number[][];
   cols: number[][];
-  /** False if any payoff is an average over random matches. */
-  exact: boolean;
+  /** Standard error of each entry in rows. Zero where the result does not depend on chance. */
+  errors: number[][];
 }
 
 export const DEFAULT_ENV: Environment = {
