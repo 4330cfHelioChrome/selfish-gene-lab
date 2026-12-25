@@ -1,7 +1,7 @@
 import '@fontsource-variable/familjen-grotesk';
 import './styles.css';
 import { balance, trend, verdicts } from './engine/analysis';
-import { createPopulation, normalise, place, type Population, release, step } from './engine/evolve';
+import { createPopulation, normalise, place, type Population, release, remix, step } from './engine/evolve';
 import { defaultRules, getModel, MODELS } from './engine/models';
 import { cleanCustom, decodeSetup, ENV_LIMITS, encodeSetup, MAX_ACTIVE, type Setup } from './engine/share';
 import { DEFAULT_ENV, type Model, type PayoffTable, type Scenario, type StrategySource } from './engine/types';
@@ -9,8 +9,10 @@ import { type Failure, type Job, playAll, watchMatch } from './runner';
 import type { Match } from './engine/payoff';
 import { type ChartEvent, ShareChart } from './ui/chart';
 import { $, h, percent } from './ui/dom';
-import { drawField, glyph } from './ui/glyphs';
+import { Field } from './ui/field';
+import { glyph } from './ui/glyphs';
 import { renderMatch } from './ui/match';
+import { PhaseMap } from './ui/phase';
 
 const STORE = 'selfish-gene-lab.strategies';
 const HISTORY = 5000;
@@ -36,8 +38,11 @@ let pair: [string, string] = ['', ''];
 let brush = '';
 let firstGeneration = 0;
 let charts: ShareChart[] = [];
-let canvases: HTMLCanvasElement[] = [];
-let playing = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+let fields: Field[] = [];
+let phase: PhaseMap | null = null;
+/** The visitor asked for less motion: nothing starts, wanders or acts by itself. */
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let playing = !still;
 let perSecond = 20;
 
 // ---------- Strategies and setup ----------
@@ -127,6 +132,7 @@ async function rebuild() {
   failure = 'failure' in result ? result.failure : null;
   table = 'value' in result ? result.value : null;
   renderPayoffs();
+  renderPhase();
   void showMatch();
   renderFailure();
   renderTransport();
@@ -166,6 +172,7 @@ function frame(now: number) {
     for (let i = 0; i < steps; i++) advance();
     if (steps) paint();
   }
+  if (!still) for (const f of fields) f.draw(now);
   requestAnimationFrame(frame);
 }
 
@@ -174,13 +181,16 @@ function frame(now: number) {
 function paint() {
   population.sides.forEach((side, i) => {
     const strategies = activeOn(i);
-    drawField(canvases[i], side.cells, strategies.map(slotOf));
-    canvases[i].setAttribute(
+    // At high speeds individuals change too often for each one to be animated.
+    const turnover = playing ? Math.min(450, 7000 / perSecond) : 450;
+    fields[i].update(side.cells, strategies.map(slotOf), setup.env.structure === 'mixed', turnover);
+    fields[i].canvas.setAttribute(
       'aria-label',
       `${model.sides[i].name}: ${strategies.map((s, k) => `${percent(side.shares[k])} ${s.name}`).join(', ')}`,
     );
     charts[i].update(history[i], firstGeneration, events);
   });
+  phase?.update(history);
   $('generation').textContent = `Generation ${population.generation.toLocaleString('en')}`;
   $('average').textContent = averageText();
   const text = readout();
@@ -230,30 +240,53 @@ function readout(): string {
 const nameOf = (id: string) => known().find((s) => s.id === id)?.name ?? 'A strategy';
 
 function renderStage() {
-  canvases = model.sides.map(() =>
-    h('canvas', {
-      attrs: { role: 'img' },
-      onpointerdown: (e) => {
-        stroke = e.button === 0;
-        strokeMarked = false;
-        draw(e);
-      },
-      onpointermove: draw,
-    }),
-  );
+  fields = model.sides.map(() => new Field(still));
+  for (const { canvas } of fields) {
+    canvas.addEventListener('pointerdown', (e) => {
+      stroke = e.button === 0;
+      strokeMarked = false;
+      draw(e);
+    });
+    canvas.addEventListener('pointermove', draw);
+  }
   charts = model.sides.map(
     (side, i) => new ShareChart(side.name, activeOn(i).map((s) => ({ name: s.name, slot: slotOf(s) }))),
   );
   const titled = model.sides.length > 1;
   $('fields').className = titled ? 'pair' : '';
   $('fields').replaceChildren(
-    ...canvases.map((c, i) => h('figure', {}, c, titled && h('figcaption', { textContent: model.sides[i].name }))),
+    ...fields.map((f, i) => h('figure', {}, f.canvas, titled && h('figcaption', { textContent: model.sides[i].name }))),
   );
   $('charts').replaceChildren(
     ...charts.flatMap((c, i) => [
       h('h2', { textContent: titled ? `${model.sides[i].name} over time` : 'Share of the population over time' }),
       c.el,
     ]),
+  );
+}
+
+/** Shows the map only for mixes that fit on a plane. */
+function renderPhase() {
+  const sides = model.sides.map((_, i) => activeOn(i).map((s) => ({ name: s.name, slot: slotOf(s) })));
+  const box = $('phase');
+  phase = null;
+  box.replaceChildren();
+  if (!table || !PhaseMap.suits(sides, setup.env)) return;
+  phase = new PhaseMap(sides, (shares) => {
+    shares.forEach((s, i) => remix(population, i, s));
+    afterInterference('Moved on the map');
+  });
+  phase.setTable(table, setup.env);
+  phase.update(history);
+  box.append(
+    h('h2', { textContent: 'Map of every mix' }),
+    phase.el,
+    h('p', {
+      className: 'hint',
+      textContent: `Arrows show where selection pushes, longer where it pushes harder. ${
+        model.sides.length > 1 ? 'The ring is the balance point. ' : ''
+      }Select a point to move the population there.`,
+    }),
   );
 }
 
@@ -403,9 +436,10 @@ async function showMatch(seed = setup.env.seed) {
   if (matchJob !== mine) return;
   const seats = model.seats ? [' (here first)', ' (arrives)'] : ['', ''];
   const names = strategies.map((s, i) => s.name + seats[i]) as [string, string];
+  const slotPair = strategies.map(slotOf) as [number, number];
   $('match').replaceChildren(
     'value' in result
-      ? renderMatch(model, names, result.value)
+      ? renderMatch(model, names, slotPair, result.value, still)
       : h('p', { className: 'bad', textContent: result.failure.message }),
   );
 }
@@ -471,7 +505,7 @@ let stroke = false;
 let strokeMarked = false;
 function draw(e: PointerEvent) {
   if (!stroke || setup.env.structure !== 'grid') return;
-  const canvas = canvases[0];
+  const { canvas } = fields[0];
   const box = canvas.getBoundingClientRect();
   const { size } = setup.env;
   const x = Math.floor(((e.clientX - box.left) / box.width) * size);
@@ -630,6 +664,8 @@ function rosterChanged() {
   renderStage();
   renderMatchPicker();
   renderBrush();
+  $('phase').replaceChildren();
+  phase = null;
   restart();
   table = null;
   failure = null;
@@ -647,6 +683,7 @@ function renderEnvironment() {
     (n) => {
       env.kin = n;
       renderPayoffs();
+      renderPhase();
     },
   );
   kinRow.hidden = twoSided || env.structure === 'grid';
@@ -657,6 +694,7 @@ function renderEnvironment() {
         env.structure = structure.value as 'mixed' | 'grid';
         kinRow.hidden = env.structure === 'grid';
         renderPayoffs();
+        renderPhase();
         renderBrush();
         restart();
       },
@@ -737,6 +775,8 @@ function renderAll(scenarioIndex = 0) {
   table = null;
   failure = null;
   for (const m of MODELS) $(`tab-${m.id}`).setAttribute('aria-current', String(m === model));
+  $('phase').replaceChildren();
+  phase = null;
   $('title').textContent = model.title;
   $('chapter').textContent = `The Selfish Gene, ${model.chapter.toLowerCase()}`;
   $('intro').textContent = model.intro;
@@ -934,7 +974,7 @@ $('speed').replaceChildren(
   ),
 );
 addEventListener('resize', () => paint());
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => paint());
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => fields.forEach((f) => f.repaint()));
 addEventListener('hashchange', () => openLink());
 
 if (!openLink()) openModel(MODELS[0]);
