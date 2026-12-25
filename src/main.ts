@@ -1,14 +1,16 @@
 import '@fontsource-variable/familjen-grotesk';
 import './styles.css';
 import { balance, trend, verdicts } from './engine/analysis';
-import { createPopulation, normalise, type Population, step } from './engine/evolve';
+import { createPopulation, normalise, place, type Population, release, step } from './engine/evolve';
 import { defaultRules, getModel, MODELS } from './engine/models';
 import { cleanCustom, decodeSetup, ENV_LIMITS, encodeSetup, MAX_ACTIVE, type Setup } from './engine/share';
 import { DEFAULT_ENV, type Model, type PayoffTable, type Scenario, type StrategySource } from './engine/types';
-import { type Failure, type Job, playAll } from './runner';
-import { ShareChart } from './ui/chart';
+import { type Failure, type Job, playAll, watchMatch } from './runner';
+import type { Match } from './engine/payoff';
+import { type ChartEvent, ShareChart } from './ui/chart';
 import { $, h, percent } from './ui/dom';
 import { drawField, glyph } from './ui/glyphs';
+import { renderMatch } from './ui/match';
 
 const STORE = 'selfish-gene-lab.strategies';
 const HISTORY = 5000;
@@ -22,9 +24,16 @@ let slots = new Map<string, number>();
 
 let table: PayoffTable | null = null;
 let failure: Failure | null = null;
-let job: Job | null = null;
+let job: Job<PayoffTable> | null = null;
 let population: Population;
 let history: number[][][] = []; // [side][generation][strategy]
+let averages: number[][] = []; // [side][generation]
+let events: ChartEvent[] = [];
+let matchJob: Job<Match> | null = null;
+/** The two strategies in the match viewer. */
+let pair: [string, string] = ['', ''];
+/** Strategy to release or draw with. */
+let brush = '';
 let firstGeneration = 0;
 let charts: ShareChart[] = [];
 let canvases: HTMLCanvasElement[] = [];
@@ -95,6 +104,8 @@ function restart() {
     setup.env,
   );
   history = population.sides.map((s) => [s.shares]);
+  averages = population.sides.map(() => []);
+  events = [];
   firstGeneration = 0;
   paint();
 }
@@ -114,8 +125,9 @@ async function rebuild() {
   if (job !== mine) return;
   job = null;
   failure = 'failure' in result ? result.failure : null;
-  table = 'table' in result ? result.table : null;
+  table = 'value' in result ? result.value : null;
   renderPayoffs();
+  void showMatch();
   renderFailure();
   renderTransport();
   paint();
@@ -130,10 +142,14 @@ function rebuildSoon() {
 function advance() {
   if (!table) return;
   step(population, table, setup.env);
-  population.sides.forEach((s, i) => history[i].push(s.shares));
+  population.sides.forEach((s, i) => {
+    history[i].push(s.shares);
+    averages[i].push(s.payoff);
+  });
   if (history[0].length > HISTORY * 1.2) {
     const extra = history[0].length - HISTORY;
     for (const side of history) side.splice(0, extra);
+    for (const side of averages) side.splice(0, extra);
     firstGeneration += extra;
   }
 }
@@ -163,9 +179,10 @@ function paint() {
       'aria-label',
       `${model.sides[i].name}: ${strategies.map((s, k) => `${percent(side.shares[k])} ${s.name}`).join(', ')}`,
     );
-    charts[i].update(history[i], firstGeneration);
+    charts[i].update(history[i], firstGeneration, events);
   });
   $('generation').textContent = `Generation ${population.generation.toLocaleString('en')}`;
+  $('average').textContent = averageText();
   const text = readout();
   if ($('readout').textContent !== text) $('readout').textContent = text;
   if ($<HTMLDetailsElement>('data').open) renderData();
@@ -173,6 +190,18 @@ function paint() {
 
 const list = (parts: string[]) =>
   parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
+
+function averageText(): string {
+  const recent = averages.map((a) => a.slice(-20));
+  if (!recent[0]?.length) return 'Average payoff: none yet';
+  const parts = recent.map((r, i) => {
+    const value = number(r.reduce((a, b) => a + b, 0) / r.length);
+    return model.sides.length > 1 ? `${model.sides[i].name.toLowerCase()} ${value}` : value;
+  });
+  return `Average payoff: ${parts.join(', ')}`;
+}
+
+const number = (n: number) => String(Math.round(n * 100) / 100).replace('-', '−');
 
 function readout(): string {
   if (failure) return `${nameOf(failure.strategyId)} has a problem in its code.`;
@@ -184,12 +213,12 @@ function readout(): string {
       const who = model.sides.length > 1 ? `${model.sides[i].name}: ` : '';
       const t = trend(h);
       if (t.kind === 'won') return `${who}${names[t.winner]} has taken over.`;
-      if (t.kind === 'settled') {
+      if (t.kind === 'settled' || t.kind === 'swinging') {
         const parts = t.shares
           .map((s, k) => ({ s, name: names[k] }))
           .filter((p) => p.s >= 0.01)
           .sort((a, b) => b.s - a.s);
-        return `${who}settled near ${list(parts.map((p) => `${percent(p.s)} ${p.name}`))}.`;
+        return `${who}${t.kind === 'settled' ? 'settled near' : 'swinging around'} ${list(parts.map((p) => `${percent(p.s)} ${p.name}`))}.`;
       }
       const leader = h.at(-1)!.reduce((best, v, k, all) => (v > all[best] ? k : best), 0);
       return `${who}still changing. ${names[leader]} leads.`;
@@ -201,7 +230,17 @@ function readout(): string {
 const nameOf = (id: string) => known().find((s) => s.id === id)?.name ?? 'A strategy';
 
 function renderStage() {
-  canvases = model.sides.map(() => h('canvas', { attrs: { role: 'img' } }));
+  canvases = model.sides.map(() =>
+    h('canvas', {
+      attrs: { role: 'img' },
+      onpointerdown: (e) => {
+        stroke = e.button === 0;
+        strokeMarked = false;
+        draw(e);
+      },
+      onpointermove: draw,
+    }),
+  );
   charts = model.sides.map(
     (side, i) => new ShareChart(side.name, activeOn(i).map((s) => ({ name: s.name, slot: slotOf(s) }))),
   );
@@ -235,11 +274,27 @@ function renderPayoffs() {
   const twoSided = model.sides.length > 1;
   const left = activeOn(0);
   const top = twoSided ? activeOn(1) : left;
-  const number = (n: number) => String(Math.round(n * 100) / 100).replace('-', '−');
+  const watch = (a: StrategySource, b: StrategySource, text: string) =>
+    h('button', {
+      textContent: text,
+      title: `Watch ${a.name} meet ${b.name}`,
+      onclick: () => {
+        pair = [a.id, b.id];
+        renderMatchPicker();
+        void showMatch();
+        $('match').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      },
+    });
   const label = (s: StrategySource) => h('span', { className: 'tag' }, glyph(slotOf(s)), s.name);
   const judged = twoSided ? [] : verdicts(table);
   const verdictText = judged.map((v) =>
-    v.kind === 'stable' ? 'No' : v.kind === 'invaded' ? `Yes, by ${left[v.by].name}` : `No, but ${left[v.by].name} does as well`,
+    v.kind === 'stable'
+      ? 'No'
+      : v.kind === 'invaded'
+        ? `Yes, by ${left[v.by].name}`
+        : v.kind === 'tied'
+          ? `No, but ${left[v.by].name} does as well`
+          : `Too close to call with ${left[v.by].name}`,
   );
   const grid = h(
     'table',
@@ -252,7 +307,11 @@ function renderPayoffs() {
         {},
         h('th', { textContent: twoSided ? 'Female / male' : 'Meets' }),
         !twoSided && h('th', { className: 'verdict', textContent: 'Can it be invaded?' }),
-        ...top.map((s) => h('th', {}, label(s))),
+        !twoSided && h('th', { textContent: 'Average' }),
+        // Shape only: the rows name every strategy, and short headers keep the table narrow.
+        ...top.map((s) =>
+          twoSided ? h('th', {}, label(s)) : h('th', { title: s.name, attrs: { 'aria-label': s.name } }, glyph(slotOf(s))),
+        ),
       ),
     ),
     h(
@@ -264,8 +323,9 @@ function renderPayoffs() {
           {},
           h('th', {}, label(s)),
           !twoSided && h('td', { className: 'verdict', textContent: verdictText[i] }),
-          ...top.map((_, j) =>
-            h('td', { textContent: twoSided ? `${number(rows[i][j])} / ${number(cols[j][i])}` : number(rows[i][j]) }),
+          !twoSided && h('td', {}, h('b', { textContent: number(rows[i].reduce((a, b) => a + b, 0) / top.length) })),
+          ...top.map((o, j) =>
+            h('td', {}, watch(s, o, twoSided ? `${number(rows[i][j])} / ${number(cols[j][i])}` : number(rows[i][j]))),
           ),
         ),
       ),
@@ -273,8 +333,8 @@ function renderPayoffs() {
   );
   const notes = [
     twoSided
-      ? 'Each cell shows what the female gets, then what the male gets.'
-      : 'Each row shows what that strategy gets from meeting each other one. “Can it be invaded?” asks whether a few newcomers could spread in a population made up of that strategy alone, with random meetings.',
+      ? 'Each cell shows what the female gets, then what the male gets. Select one to watch that match.'
+      : 'Each row shows what that strategy gets from meeting each other one. Select a number to watch that match. “Average” is the score in a tournament where everyone meets everyone, itself included. “Can it be invaded?” asks whether a few newcomers could spread in a population made up of that strategy alone, with random meetings.',
   ];
   const b = balance(table, twoSided);
   if (b && setup.env.structure === 'mixed' && !setup.env.kin) {
@@ -294,6 +354,136 @@ function renderPayoffs() {
     h('div', { className: 'scroll', tabIndex: 0 }, grid),
     ...notes.map((n) => h('p', { textContent: n })),
   );
+}
+
+/** Repairs the selection when strategies come and go, then draws the two pickers. */
+function renderMatchPicker() {
+  const sides = [activeOn(0), activeOn(model.sides.length - 1)];
+  pair = pair.map((id, i) =>
+    sides[i].some((s) => s.id === id) ? id : (sides[i][model.sides.length > 1 ? 0 : i] ?? sides[i][0]).id,
+  ) as [string, string];
+  const picker = (i: 0 | 1, label: string) => {
+    const select = h(
+      'select',
+      {
+        attrs: { 'aria-label': label },
+        onchange: () => {
+          pair[i] = select.value;
+          void showMatch();
+        },
+      },
+      ...sides[i].map((s) => h('option', { value: s.id, textContent: s.name })),
+    );
+    select.value = pair[i];
+    return select;
+  };
+  $('match-picker').replaceChildren(
+    picker(0, 'First player'),
+    'meets',
+    picker(1, 'Second player'),
+    h('button', { textContent: 'Play again', onclick: () => void showMatch(Math.floor(Math.random() * 1e6)) }),
+  );
+}
+
+async function showMatch(seed = setup.env.seed) {
+  matchJob?.cancel();
+  if (!table) {
+    $('match').replaceChildren();
+    return;
+  }
+  const strategies = pair.map((id) => known().find((s) => s.id === id)!);
+  const mine = (matchJob = watchMatch({
+    modelId: model.id,
+    strategies,
+    rules: setup.rules,
+    mistakes: setup.env.mistakes,
+    seed,
+  }));
+  const result = await mine.result;
+  if (matchJob !== mine) return;
+  const seats = model.seats ? [' (here first)', ' (arrives)'] : ['', ''];
+  const names = strategies.map((s, i) => s.name + seats[i]) as [string, string];
+  $('match').replaceChildren(
+    'value' in result
+      ? renderMatch(model, names, result.value)
+      : h('p', { className: 'bad', textContent: result.failure.message }),
+  );
+}
+
+function saveCsv() {
+  const quote = (s: string) => `"${s.replaceAll('"', '""')}"`;
+  const head = model.sides.flatMap((side, i) => [
+    ...activeOn(i).map((s) => s.name),
+    model.sides.length > 1 ? `Average payoff, ${side.name.toLowerCase()}` : 'Average payoff',
+  ]);
+  const lines = history[0].map((_, k) =>
+    // The payoff in a row is what that generation earned, so the newest row has none yet.
+    [firstGeneration + k, ...model.sides.flatMap((_, i) => [...history[i][k], averages[i][k] ?? ''])].join(','),
+  );
+  const file = new Blob([`${['Generation', ...head].map(quote).join(',')}\n${lines.join('\n')}\n`], { type: 'text/csv' });
+  const link = h('a', { href: URL.createObjectURL(file), download: `${model.id}.csv` });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+// ---------- Interfering with the population ----------
+
+function renderBrush() {
+  const all = active();
+  if (!all.some((s) => s.id === brush)) brush = all[0].id;
+  const select = h(
+    'select',
+    { attrs: { 'aria-label': 'Strategy to release' }, onchange: () => (brush = select.value) },
+    ...all.map((s) => h('option', { value: s.id, textContent: s.name })),
+  );
+  select.value = brush;
+  $('release').replaceChildren(
+    select,
+    h('button', { textContent: 'Release 5%', onclick: () => releaseBrush(0.05) }),
+    h('button', { textContent: 'Release 25%', onclick: () => releaseBrush(0.25) }),
+    ...(setup.env.structure === 'grid'
+      ? [h('p', { className: 'hint', textContent: 'Or draw on the field with the chosen strategy.' })]
+      : []),
+  );
+  $('fields').classList.toggle('drawable', setup.env.structure === 'grid');
+}
+
+const brushTarget = () => {
+  const s = known().find((k) => k.id === brush)!;
+  return { s, index: activeOn(s.side).findIndex((k) => k.id === brush) };
+};
+
+/** Shows a change made by hand as part of the current generation. */
+function afterInterference(label: string) {
+  population.sides.forEach((side, i) => (history[i][history[i].length - 1] = side.shares));
+  if (label && events.at(-1)?.generation !== population.generation) events.push({ generation: population.generation, label });
+  paint();
+}
+
+function releaseBrush(part: number) {
+  const { s, index } = brushTarget();
+  release(population, s.side, index, part);
+  afterInterference(`${s.name} +${part * 100}%`);
+}
+
+let stroke = false;
+/** The chart marks each stroke once, however many generations it spans. */
+let strokeMarked = false;
+function draw(e: PointerEvent) {
+  if (!stroke || setup.env.structure !== 'grid') return;
+  const canvas = canvases[0];
+  const box = canvas.getBoundingClientRect();
+  const { size } = setup.env;
+  const x = Math.floor(((e.clientX - box.left) / box.width) * size);
+  const y = Math.floor(((e.clientY - box.top) / box.height) * size);
+  const cells: number[] = [];
+  for (let dy = -1; dy <= 1; dy++)
+    for (let dx = -1; dx <= 1; dx++)
+      if (x + dx >= 0 && x + dx < size && y + dy >= 0 && y + dy < size) cells.push((y + dy) * size + x + dx);
+  const { s, index } = brushTarget();
+  place(population, s.side, index, cells);
+  afterInterference(strokeMarked ? '' : `${s.name} drawn`);
+  strokeMarked = true;
 }
 
 /** Up to 25 evenly spaced generations as numbers. */
@@ -358,6 +548,7 @@ function renderStrategies() {
       attrs: { 'aria-label': `Starting share of ${s.name}` },
       oninput: () => {
         setup.mix[s.id] = input.valueAsNumber;
+        customised();
         updateShares();
         restart();
       },
@@ -433,9 +624,12 @@ function renderFailure() {
 }
 
 function rosterChanged() {
+  customised();
   assignSlots();
   renderStrategies();
   renderStage();
+  renderMatchPicker();
+  renderBrush();
   restart();
   table = null;
   failure = null;
@@ -463,6 +657,7 @@ function renderEnvironment() {
         env.structure = structure.value as 'mixed' | 'grid';
         kinRow.hidden = env.structure === 'grid';
         renderPayoffs();
+        renderBrush();
         restart();
       },
     },
@@ -484,6 +679,7 @@ function renderEnvironment() {
   });
   seed.value = String(env.seed);
 
+  $('environment').oninput = customised;
   $('environment').replaceChildren(
     h('h2', { textContent: 'Payoffs' }),
     ...model.rules.map((r) =>
@@ -525,8 +721,19 @@ function renderEnvironment() {
   );
 }
 
-function renderAll() {
+/** The setup no longer matches the chosen scenario. */
+function customised() {
+  const select = $('scenario').querySelector('select');
+  if (!select || select.value === 'own') return;
+  const own = select.querySelector<HTMLOptionElement>('option[value=own]')!;
+  own.hidden = false;
+  select.value = 'own';
+  $('note').textContent = 'Your own setup. Choose a scenario to start over.';
+}
+
+function renderAll(scenarioIndex = 0) {
   assignSlots();
+  pair = ['', ''];
   table = null;
   failure = null;
   for (const m of MODELS) $(`tab-${m.id}`).setAttribute('aria-current', String(m === model));
@@ -538,18 +745,23 @@ function renderAll() {
     {
       onchange: () => {
         applyScenario(model.scenarios[Number(scenario.value)]);
-        renderAll();
-        const same = $('scenario').querySelector('select')!;
-        same.value = scenario.value;
-        same.focus();
+        renderAll(Number(scenario.value));
+        $('scenario').querySelector('select')!.focus();
       },
     },
     ...model.scenarios.map((s, i) => h('option', { value: String(i), textContent: s.name })),
+    h('option', { value: 'own', textContent: 'Your own setup', hidden: true }),
   );
-  $('scenario').replaceChildren(h('label', { className: 'field' }, 'Scenario', scenario));
+  scenario.value = String(scenarioIndex);
+  $('scenario').replaceChildren(
+    h('label', { className: 'field' }, 'Scenario', scenario),
+    h('p', { id: 'note', textContent: model.scenarios[scenarioIndex].note }),
+  );
   renderStrategies();
   renderEnvironment();
   renderStage();
+  renderMatchPicker();
+  renderBrush();
   renderTransport();
   restart();
   void rebuild();
@@ -643,6 +855,7 @@ function openLink(): boolean {
     slots = new Map();
     setup = { modelId: shared.modelId, rules: shared.rules, env: shared.env, mix };
     renderAll();
+    customised();
   };
   if (!unknown.length) {
     accept();
@@ -683,17 +896,31 @@ function openLink(): boolean {
 $('tabs').replaceChildren(
   ...MODELS.map((m) => h('button', { id: `tab-${m.id}`, textContent: m.title, onclick: () => openModel(m) })),
 );
-$('play').onclick = () => {
+function togglePlay() {
   playing = !playing;
   renderTransport();
   paint();
-};
-$('step').onclick = () => {
+}
+function stepOnce() {
   playing = false;
   renderTransport();
   advance();
   paint();
-};
+}
+$('play').onclick = togglePlay;
+$('step').onclick = stepOnce;
+$('save').onclick = saveCsv;
+addEventListener('pointerup', () => (stroke = false));
+addEventListener('pointercancel', () => (stroke = false));
+addEventListener('keydown', (e) => {
+  // Leave keys alone where they already do something.
+  const busy = (e.target as HTMLElement).closest('input, select, button, summary, dialog, [tabindex], .cm-editor');
+  if (busy || e.ctrlKey || e.metaKey || e.altKey) return;
+  const action = { ' ': togglePlay, ArrowRight: stepOnce, r: restart }[e.key];
+  if (!action) return;
+  e.preventDefault();
+  action();
+});
 $('restart').onclick = restart;
 $('share').onclick = () => void copyLink();
 $('data').addEventListener('toggle', () => renderData());
