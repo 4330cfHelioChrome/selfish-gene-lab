@@ -1,4 +1,5 @@
 import { h, percent, svg } from './dom';
+import { DASHES, glyph } from './glyphs';
 
 export interface Series {
   name: string;
@@ -6,7 +7,7 @@ export interface Series {
 }
 
 const HEIGHT = 260;
-const PAD = { top: 10, right: 132, bottom: 26, left: 40 };
+const PAD = { top: 10, right: 138, bottom: 26, left: 40 };
 
 /** Line chart of shares over generations, with a crosshair for pointer and keyboard. */
 export class ShareChart {
@@ -97,7 +98,7 @@ export class ShareChart {
         if (k === 0 || k === this.history.length - 1 || (first + k) % every === 0)
           d += `${d ? 'L' : 'M'}${x(first + k).toFixed(1)} ${y(shares[i]).toFixed(1)}`;
       });
-      root.append(svg('path', { d, class: 'line', stroke: `var(--series-${s.slot + 1})` }));
+      root.append(svg('path', { d, class: 'line', stroke: `var(--series-${s.slot + 1})`, 'stroke-dasharray': DASHES[s.slot] }));
     });
 
     // Direct labels at the line ends, pushed apart so they never overlap.
@@ -110,13 +111,13 @@ export class ShareChart {
     }
     const end = x(first + this.history.length - 1);
     this.series.forEach((s, i) =>
-      root.append(svg('circle', { cx: end, cy: y(now[i]), r: 4, class: 'dot', fill: `var(--series-${s.slot + 1})` })),
+      root.append(glyph(s.slot, { x: end - 6, y: y(now[i]) - 6, width: 12, height: 12 })),
     );
     for (const { s, at } of labels) {
       const name = s.name.length > 17 ? `${s.name.slice(0, 16)}…` : s.name;
       root.append(
-        svg('line', { x1: right + 9, x2: right + 17, y1: at, y2: at, class: 'key', stroke: `var(--series-${s.slot + 1})` }),
-        svg('text', { x: right + 22, y: at + 4, class: 'name' }, name),
+        glyph(s.slot, { x: right + 11, y: at - 6, width: 12, height: 12 }),
+        svg('text', { x: right + 27, y: at + 4, class: 'name' }, name),
       );
     }
 
@@ -128,11 +129,7 @@ export class ShareChart {
     const rows = this.series
       .map((s, i) => ({ s, v: at[i] }))
       .sort((a, b) => b.v - a.v)
-      .map(({ s, v }) => {
-        const key = h('i');
-        key.style.background = `var(--series-${s.slot + 1})`;
-        return h('div', {}, key, h('b', { textContent: percent(v) }), s.name);
-      });
+      .map(({ s, v }) => h('div', {}, glyph(s.slot), h('b', { textContent: percent(v) }), s.name));
     this.tip.replaceChildren(h('span', { textContent: `Generation ${this.cursor.toLocaleString('en')}` }), ...rows);
     const onLeft = x(this.cursor) > width / 2;
     this.tip.style.left = `${x(this.cursor) + (onLeft ? -12 : 12)}px`;
