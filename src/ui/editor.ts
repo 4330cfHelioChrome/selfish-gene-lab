@@ -2,7 +2,7 @@ import { javascript } from '@codemirror/lang-javascript';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import { basicSetup, EditorView } from 'codemirror';
-import type { Model, Rules, StrategySource } from '../engine/types';
+import type { Model, PayoffTable, Rules, StrategySource } from '../engine/types';
 import { type Job, playAll } from '../runner';
 import { h } from './dom';
 
@@ -33,7 +33,7 @@ export function openEditor(options: EditorOptions) {
   const { model, editing, copyOf } = options;
   const start = editing ?? copyOf;
   let side = start?.side ?? options.side;
-  let job: Job | null = null;
+  let job: Job<PayoffTable> | null = null;
   const id = editing?.id ?? newId();
 
   const name = h('input', {
@@ -62,7 +62,7 @@ export function openEditor(options: EditorOptions) {
       ['ctx.random()', 'a number from 0 to 1'],
       ['ctx.rules', model.rules.map((r) => r.key).join(', ')],
     ];
-    if (model.sides.length > 1) fields.splice(1, 0, ['ctx.phase', '"courtship" or "parenting"']);
+    if (model.extras) fields.splice(1, 0, ...model.extras);
     guide.replaceChildren(
       h('h3', { textContent: 'Moves you can return' }),
       h('p', {}, ...model.sides[side].moves.flatMap((m) => [h('code', { textContent: `"${m}"` }), ' '])),
@@ -95,7 +95,7 @@ export function openEditor(options: EditorOptions) {
       report.textContent = result.failure.message;
       return null;
     }
-    const { rows, cols } = result.table;
+    const { rows, cols } = result.value;
     const twoSided = model.sides.length > 1;
     const own = side === 0 ? rows[0] : cols[0];
     const other = side === 0 ? cols : rows;
