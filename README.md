@@ -85,3 +85,7 @@ npm run dev
 ## Deployment
 
 One-time setup: repository **Settings → Pages → Source → GitHub Actions**. After that, every push to `main` publishes the site.
+
+## License
+
+[MIT](LICENSE)
