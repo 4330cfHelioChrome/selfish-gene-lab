@@ -1,6 +1,12 @@
 import { h, percent, svg } from './dom';
 import { DASHES, glyph } from './glyphs';
 
+/** Something the user did to the population while it was running. */
+export interface ChartEvent {
+  generation: number;
+  label: string;
+}
+
 export interface Series {
   name: string;
   slot: number;
@@ -15,6 +21,7 @@ export class ShareChart {
   private root = svg('svg', { height: HEIGHT, tabindex: 0, role: 'img' });
   private tip = h('div', { className: 'tip', hidden: true });
   private history: number[][] = [];
+  private events: ChartEvent[] = [];
   private first = 0;
   private cursor: number | null = null;
   private width = 0;
@@ -44,7 +51,8 @@ export class ShareChart {
   }
 
   /** history[k] holds the shares in generation first + k. */
-  update(history: number[][], first: number) {
+  update(history: number[][], first: number, events: ChartEvent[]) {
+    this.events = events;
     this.history = history;
     this.first = first;
     this.draw();
@@ -88,6 +96,16 @@ export class ShareChart {
       const anchor = t === 0 ? 'start' : t === 1 ? 'end' : 'middle';
       const text = t === 0 ? `Generation ${g}` : g.toLocaleString('en');
       root.append(svg('text', { x: x(g), y: HEIGHT - 6, class: 'tick', 'text-anchor': anchor }, text));
+    }
+
+    for (const e of this.events) {
+      if (e.generation < first) continue;
+      const at = x(e.generation);
+      root.append(svg('line', { x1: at, x2: at, y1: PAD.top, y2: bottom, class: 'event' }));
+      const line = svg('text', { x: at + (at > right - 120 ? -5 : 5), y: PAD.top + 10, class: 'tick' }, e.label);
+      if (at > right - 120) line.setAttribute('text-anchor', 'end');
+      // Only the latest event is named, so labels never pile up.
+      if (e === this.events.at(-1)) root.append(line);
     }
 
     // Skip generations in powers of two, aligned to zero, so the line does not shimmer as it grows.
