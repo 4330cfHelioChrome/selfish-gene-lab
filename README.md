@@ -1,1 +1,87 @@
-# selfish-gene-lab
+# Selfish Gene Lab
+
+Simulate the survival strategies described in *The Selfish Gene*, write your own in JavaScript, and change the world they live in.
+
+**Live site:** https://4330cfheliochrome.github.io/selfish-gene-lab/
+
+## Models
+
+| Model | Chapter | Built-in strategies |
+|---|---|---|
+| Hawk–Dove | 5 | Hawk, Dove, Retaliator, Bully, Prober-Retaliator |
+| Battle of the Sexes | 9 | Coy, Fast, Faithful, Philanderer |
+| Reciprocal Altruism | 10 | Sucker, Cheat, Grudger |
+| Prisoner's Dilemma | 12 | Tit for Tat, Always Defect, Always Cooperate, Grudger, Tit for Two Tats, Naive Prober, Remorseful Prober, Suspicious Tit for Tat, Random |
+
+Up to 8 strategies can compete at once.
+
+## How it works
+
+1. Every pair of strategies plays a match. Pairs that involve chance play 80 matches, and the scores are averaged into a payoff table.
+2. Each generation, strategies that score better leave more offspring.
+3. The page draws every individual and each strategy's share over time.
+
+Default payoffs follow the book, except Reciprocal Altruism, where the numbers are ours. With them, Hawk–Dove settles at 7/12 (58%) Hawks, and the sexes circle around 5/6 Coy females and 5/8 Faithful males.
+
+## Write a strategy
+
+Select **Write a strategy**, or **Copy and edit code** on a built-in one. A strategy is one function that returns a move:
+
+```js
+function decide(ctx) {
+  if (ctx.turn === 1) return "cooperate";
+  return ctx.theirs.at(-1); // copy the other player's last move
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `ctx.turn` | 1 on the first turn |
+| `ctx.mine`, `ctx.theirs` | Earlier moves, oldest first |
+| `ctx.memory` | An object to keep notes in during a match |
+| `ctx.random()` | A number from 0 to 1, repeatable with the same seed |
+| `ctx.rules` | The current payoffs (read only) |
+| `ctx.phase` | `"courtship"` or `"parenting"` (Battle of the Sexes only) |
+
+The editor lists the moves each model allows. **Test** plays your code against every built-in strategy.
+
+Strategies are saved in your browser. **Copy link** puts your settings and code in a link you can share.
+
+### Safety
+
+Strategy code runs in a Web Worker (a background thread). The page's Content Security Policy blocks its network access, and it is stopped after 4 seconds without progress. Code from a shared link runs only after you agree.
+
+## Environment settings
+
+- Payoffs and match length
+- Population: 100 to 3,600 individuals
+- Meetings: anyone, or only eight neighbours on a grid
+- Chance of meeting your own kind
+- Strength of selection, mutation, mistaken moves
+- Chance: random births, or none. On a grid without chance, each cell copies its best neighbour.
+- Random seed
+
+## Development
+
+Needs Node.js 22 or later.
+
+```bash
+npm install
+npm run dev
+```
+
+| Command | Purpose |
+|---|---|
+| `npm test` | Run the engine tests |
+| `npm run build` | Type-check and build into `dist/` |
+
+| Path | Contents |
+|---|---|
+| `src/engine/` | Models, matches, evolution, analysis, links. No page code. |
+| `src/worker.ts`, `src/runner.ts` | Run strategy code outside the page |
+| `src/ui/`, `src/main.ts` | Interface |
+| `.github/workflows/deploy.yml` | Tests, builds and deploys on every push to `main` |
+
+## Deployment
+
+One-time setup: repository **Settings → Pages → Source → GitHub Actions**. After that, every push to `main` publishes the site.
