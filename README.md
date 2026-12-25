@@ -22,16 +22,18 @@ Up to 8 strategies can compete at once.
 
 1. Every pair of strategies plays a match. Pairs that involve chance play 80 to 600 matches, and the scores are averaged into a payoff table.
 2. Each generation, strategies that score better leave more offspring.
-3. The page draws every individual and each strategy's share over time. The interface is monochrome: each strategy has its own shape, grey tone and line pattern, and light or dark follows the system.
+3. The page draws every individual and each strategy's share over time. The interface is monochrome: each strategy has its own creature shape, grey tone and line pattern, and light or dark follows the system.
 
 Default payoffs follow the book, except Reciprocal Altruism and War of Attrition, where the numbers are ours. With them, Hawk–Dove settles at 7/12 (58%) Hawks, and the sexes circle around 5/6 Coy females and 5/8 Faithful males.
 
 ## Features
 
 - **Scenarios:** ready-made setups, each with a note on what to watch for.
+- **Living population:** every individual is a small creature that blinks, wanders and watches the pointer. A replaced one shrinks away and the newcomer pops in. On a grid they stay in their cells. If your system asks for reduced motion, everything stays still.
+- **Map of every mix:** with random meetings and three strategies, or two in each sex, a map shows where selection pushes from any mix and the path taken so far. Select a point to move the population there.
 - **Release:** add 5% or 25% of any active strategy while the simulation runs. With grid meetings, draw on the field.
 - **Payoff table:** shows tournament averages and whether each strategy can be invaded. Results within the sampling error are marked "Too close to call".
-- **Watch a match:** see every move two strategies make. Select a number in the payoff table to open that match.
+- **Watch a match:** two creatures act out every move on a small stage, with a strip of all moves below. Select a number in the payoff table to open that match.
 - **Average payoff:** shows how well the whole population is doing, not just who is winning.
 - **CSV:** open **Show the numbers** to save every generation (the last 5,000 or so on long runs).
 - **Keyboard:** Space plays or pauses, the right arrow steps, and R restarts.
