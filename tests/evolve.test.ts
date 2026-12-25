@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { balance, trend, verdicts } from '../src/engine/analysis';
-import { createPopulation, place, release, step } from '../src/engine/evolve';
+import { createPopulation, forecast, place, release, remix, step } from '../src/engine/evolve';
 import { defaultRules, getModel } from '../src/engine/models';
 import { buildTable } from '../src/engine/payoff';
 import { DEFAULT_ENV, type Environment } from '../src/engine/types';
@@ -124,6 +124,28 @@ it('5% Tit for Tat beat defectors over 50 rounds but not over 3', () => {
   };
   expect(end(50)).toBeGreaterThan(0.99);
   expect(end(3)).toBeLessThan(0.01);
+});
+
+it('forecasts the same change a population without chance goes through', () => {
+  for (const [id, mix] of [
+    ['hawk-dove', { hawk: 20, dove: 80 }],
+    ['sexes', { coy: 30, fast: 70, faithful: 60, philanderer: 40 }],
+  ] as [string, Record<string, number>][]) {
+    const { pop, table } = run(id, mix, still, 0);
+    const ahead = forecast(
+      pop.sides.map((s) => s.shares),
+      table,
+      { ...DEFAULT_ENV, ...still },
+    );
+    step(pop, table, { ...DEFAULT_ENV, ...still });
+    expect(pop.sides.map((s) => s.shares)).toEqual(ahead);
+  }
+});
+
+it('moves a population to any mix', () => {
+  const { pop } = run('hawk-dove', { hawk: 50, dove: 50 }, { ...still, size: 10 }, 0);
+  remix(pop, 0, [0, 1]);
+  expect([...pop.sides[0].cells].every((c) => c === 1)).toBe(true);
 });
 
 it('tells swinging from settling', () => {
