@@ -118,6 +118,9 @@ function restart() {
 /** Plays all pairs again. The population carries on once the new payoffs arrive. */
 async function rebuild() {
   job?.cancel();
+  // A match still being played may involve strategies that are no longer here.
+  matchJob?.cancel();
+  matchJob = null;
   const mine = (job = playAll({
     modelId: model.id,
     strategies: active(),
