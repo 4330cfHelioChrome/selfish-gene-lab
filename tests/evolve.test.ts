@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { balance, trend, verdicts } from '../src/engine/analysis';
-import { createPopulation, step } from '../src/engine/evolve';
+import { createPopulation, place, release, step } from '../src/engine/evolve';
 import { defaultRules, getModel } from '../src/engine/models';
 import { buildTable } from '../src/engine/payoff';
 import { DEFAULT_ENV, type Environment } from '../src/engine/types';
@@ -85,9 +85,50 @@ it('cooperators survive among neighbours but not among strangers', () => {
   const end = (structure: 'grid' | 'mixed') => {
     const env = { ...DEFAULT_ENV, ...still, structure, size: 50 };
     const pop = createPopulation([[70, 30]], env);
-    for (let i = 0; i < 200; i++) step(pop, { rows, cols: rows, exact: true }, env);
+    for (let i = 0; i < 200; i++) step(pop, { rows, cols: rows, errors: [] }, env);
     return pop.sides[0].shares[0];
   };
   expect(end('grid')).toBeGreaterThan(0.8);
   expect(end('mixed')).toBeLessThan(0.01);
+});
+
+it('Bourgeois spreads through Hawks and Doves', () => {
+  const { pop } = run('hawk-dove', { hawk: 40, dove: 40, bourgeois: 20 }, still, 1000);
+  expect(pop.sides[0].shares[2]).toBeGreaterThan(0.99);
+});
+
+it('reports the average payoff: worse for all at the Hawk-Dove balance than among Doves', () => {
+  expect(run('hawk-dove', { hawk: 50, dove: 50 }, still, 400).pop.sides[0].payoff).toBeCloseTo(6.25, 3);
+  expect(run('hawk-dove', { hawk: 0, dove: 100 }, still, 1).pop.sides[0].payoff).toBe(15);
+});
+
+it('releases and places individuals without changing the population size', () => {
+  const { pop } = run('hawk-dove', { hawk: 0, dove: 100 }, { ...still, size: 10 }, 0);
+  const side = pop.sides[0];
+  release(pop, 0, 0, 0.25);
+  expect(side.shares).toEqual([0.25, 0.75]);
+  expect([...side.cells].filter((c) => c === 0).length).toBe(25);
+  place(pop, 0, 0, [...side.cells.keys()].slice(0, 100));
+  expect(side.shares).toEqual([1, 0]);
+});
+
+it('5% Tit for Tat beat defectors over 50 rounds but not over 3', () => {
+  const model = getModel('dilemma')!;
+  const strategies = model.strategies.filter((s) => ['tft', 'all-d'].includes(s.id));
+  const end = (rounds: number) => {
+    const env = { ...DEFAULT_ENV, ...still };
+    const table = buildTable(model, { strategies, rules: { ...defaultRules(model), rounds }, mistakes: 0, seed: 1 });
+    const pop = createPopulation([[5, 95]], env);
+    for (let i = 0; i < 500; i++) step(pop, table, env);
+    return pop.sides[0].shares[0];
+  };
+  expect(end(50)).toBeGreaterThan(0.99);
+  expect(end(3)).toBeLessThan(0.01);
+});
+
+it('tells swinging from settling', () => {
+  const wave = Array.from({ length: 600 }, (_, i) => 0.6 + 0.3 * Math.sin(i / 20)).map((a) => [a, 1 - a]);
+  expect(trend(wave).kind).toBe('swinging');
+  const ramp = Array.from({ length: 600 }, (_, i) => [i / 700, 1 - i / 700]);
+  expect(trend(ramp).kind).toBe('changing');
 });
