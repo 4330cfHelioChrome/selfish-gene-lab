@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Selfish Gene Lab</title>
+    <meta
+      name="description"
+      content="Simulate the survival strategies of The Selfish Gene, write your own in JavaScript and change the world they live in."
+    />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <header class="top">
+      <span class="brand">Selfish Gene Lab</span>
+      <nav id="tabs" aria-label="Models"></nav>
+      <button id="share">Copy link</button>
+    </header>
+    <main>
+      <section class="lead">
+        <h1 id="title"></h1>
+        <p id="intro"></p>
+        <p id="chapter"></p>
+      </section>
+      <section class="stage" aria-label="Simulation">
+        <div class="dark">
+          <div id="fields"></div>
+          <p id="readout" aria-live="off"></p>
+        </div>
+        <div class="transport">
+          <button id="play" class="primary">Play</button>
+          <button id="step">Step</button>
+          <button id="restart">Restart</button>
+          <span id="generation"></span>
+          <div id="speed"></div>
+        </div>
+      </section>
+      <section class="results">
+        <div id="charts"></div>
+        <details id="data">
+          <summary>Show the numbers</summary>
+          <div class="scroll" tabindex="0"><table id="data-table"></table></div>
+        </details>
+        <h2>What each meeting pays</h2>
+        <div id="payoffs"></div>
+      </section>
+      <aside aria-label="Setup">
+        <div id="scenario"></div>
+        <div id="strategies"></div>
+        <div id="environment"></div>
+      </aside>
+    </main>
+    <div id="notice" role="status" hidden></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
