@@ -22,6 +22,7 @@
 **Decisions**
 - TypeScript + Vite, no UI framework, CodeMirror for the editor.
 - The interface and favicon are monochrome. Shape, tone and line pattern identify strategies.
+- Individuals are drawn as creatures with eyes. They wander only where meetings are random, because position means nothing there. Reduced-motion settings stop all of it.
 - User code runs in an inline Web Worker, which inherits the page's Content Security Policy (`connect-src 'none'`). It is stopped after 4 seconds without progress.
 - Growth is exponential in payoff, divided by the payoff spread. The two sexes update alternately, so their cycle neither grows nor shrinks artificially.
 - Book payoffs where the book gives them (win 50, injury 100, time 10; offspring 15, raising 20, courtship 3; tournament 5/3/1/0). Reciprocal Altruism and War of Attrition numbers are ours.
