@@ -19,7 +19,7 @@ Up to 8 strategies can compete at once.
 
 1. Every pair of strategies plays a match. Pairs that involve chance play 80 matches, and the scores are averaged into a payoff table.
 2. Each generation, strategies that score better leave more offspring.
-3. The page draws every individual and each strategy's share over time.
+3. The page draws every individual and each strategy's share over time. The interface is monochrome: each strategy has its own shape, grey tone and line pattern, and light or dark follows the system.
 
 Default payoffs follow the book, except Reciprocal Altruism, where the numbers are ours. With them, Hawk–Dove settles at 7/12 (58%) Hawks, and the sexes circle around 5/6 Coy females and 5/8 Faithful males.
 
