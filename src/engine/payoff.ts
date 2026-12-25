@@ -1,7 +1,7 @@
 import { createRng, type Rng } from './rng';
 import type { Ask, Context, Decide, Model, PayoffTable, Rules, StrategySource } from './types';
 
-/** Matches played for a pair whose result depends on chance. */
+/** Matches played for a pair whose result depends on chance, unless the model says otherwise. */
 const SAMPLES = 80;
 
 export class StrategyError extends Error {
@@ -56,6 +56,27 @@ function createAsk(id: string, decide: Decide, moves: string[], mistakes: number
   };
 }
 
+export interface Match {
+  /** Moves in the order they were made. player is 0 or 1. */
+  moves: { player: 0 | 1; turn: number; move: string }[];
+  payoff: [number, number];
+}
+
+/** Plays one match and keeps every move. */
+export function playMatch(model: Model, { strategies, rules, mistakes, seed }: TableRequest): Match {
+  const rng = createRng(seed);
+  const moves: Match['moves'] = [];
+  const [a, b] = strategies.map((s, i): Ask => {
+    const ask = createAsk(s.id, compile(s), model.sides[s.side].moves, mistakes, rng);
+    return (ctx) => {
+      const move = ask(ctx);
+      moves.push({ player: i as 0 | 1, turn: ctx.turn, move });
+      return move;
+    };
+  });
+  return { moves, payoff: model.play(a, b, Object.freeze({ ...rules }), rng) };
+}
+
 export interface TableRequest {
   strategies: StrategySource[];
   rules: Rules;
@@ -81,7 +102,8 @@ export function buildTable(
   const right = twoSided ? index.filter((i) => strategies[i].side === 1) : left;
   const rows = left.map(() => right.map(() => 0));
   const cols = right.map(() => left.map(() => 0));
-  let exact = true;
+  const errors = left.map(() => right.map(() => 0));
+  const samples = model.samples ?? SAMPLES;
 
   left.forEach((a, i) => {
     right.forEach((b, j) => {
@@ -89,16 +111,28 @@ export function buildTable(
       onPair(strategies[a].id, strategies[b].id);
       let sumA = 0;
       let sumB = 0;
+      let squaresA = 0;
+      let squaresB = 0;
       let played = 0;
       do {
         const before = rng.draws;
-        const [pa, pb] = model.play(asks[a], asks[b], fixedRules, rng);
+        let [pa, pb] = model.play(asks[a], asks[b], fixedRules, rng);
+        if (model.seats) {
+          const [qb, qa] = model.play(asks[b], asks[a], fixedRules, rng);
+          pa = (pa + qa) / 2;
+          pb = (pb + qb) / 2;
+        }
         sumA += pa;
         sumB += pb;
+        squaresA += pa * pa;
+        squaresB += pb * pb;
         played++;
         if (rng.draws === before) break;
-        exact = false;
-      } while (played < SAMPLES);
+      } while (played < samples);
+      const error = (sum: number, squares: number) =>
+        Math.sqrt(Math.max(0, squares / played - (sum / played) ** 2) / played);
+      errors[i][j] = played > 1 ? error(sumA, squaresA) : 0;
+      if (!twoSided) errors[j][i] = played > 1 ? error(sumB, squaresB) : 0;
       if (!twoSided && i === j) sumA = sumB = (sumA + sumB) / 2;
       rows[i][j] = sumA / played;
       cols[j][i] = sumB / played;
@@ -108,5 +142,5 @@ export function buildTable(
       }
     });
   });
-  return { rows, cols, exact };
+  return { rows, cols, errors };
 }
