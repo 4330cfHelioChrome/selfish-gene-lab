@@ -188,10 +188,36 @@ figcaption {
   padding-top: 0.4rem;
 }
 #readout {
-  min-height: 3.9em;
+  min-height: 2.6em;
   padding-top: 0.9rem;
   font-size: 1.25rem;
   line-height: 1.3;
+}
+#average {
+  padding-top: 0.5rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.drawable canvas {
+  cursor: crosshair;
+  touch-action: none;
+}
+#release,
+#match-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+#release {
+  padding-top: 0.6rem;
+}
+#release select {
+  flex: 1;
+  min-width: 9rem;
+}
+#release p {
+  flex-basis: 100%;
 }
 .transport {
   display: flex;
@@ -243,6 +269,10 @@ aside {
 }
 .chart .cross {
   stroke: var(--muted);
+}
+.chart .event {
+  stroke: var(--muted);
+  stroke-dasharray: 2 3;
 }
 .chart .tick {
   fill: var(--muted);
@@ -305,6 +335,61 @@ th:first-child,
   text-align: left;
 }
 .tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+#payoffs td button {
+  min-height: 1.75rem;
+  margin: -0.2rem -0.4rem;
+  padding: 0 0.4rem;
+  border-color: transparent;
+  background: none;
+  font-weight: 400;
+}
+#payoffs td button:hover {
+  border-color: var(--ink);
+}
+#save {
+  margin-top: 0.75rem;
+}
+
+.match {
+  display: grid;
+  gap: 0.5rem;
+}
+.strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 3px;
+}
+.strip span {
+  display: grid;
+  gap: 3px;
+}
+.move {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid var(--ink);
+  border-radius: 3px;
+}
+.tone-1 {
+  background: var(--ink);
+}
+.tone-2 {
+  background: linear-gradient(135deg, transparent 44%, var(--ink) 44% 56%, transparent 56%);
+}
+.move.none {
+  border-color: transparent;
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  color: var(--muted);
+}
+.legend span {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
@@ -560,6 +645,12 @@ pre {
     grid-template-columns: 26rem minmax(0, 1fr) 21rem;
     grid-template-areas: 'lead lead aside' 'stage results aside';
     grid-template-rows: auto 1fr;
+  }
+  /* Keep the population in view while scrolling through long settings. */
+  .stage {
+    position: sticky;
+    top: 1rem;
+    align-self: start;
   }
 }
 @media (min-width: 64rem) and (max-width: 83.99rem) {
