@@ -1,3 +1,4 @@
+import type { Match } from './engine/payoff';
 import type { PayoffTable } from './engine/types';
 import type { WorkerReply, WorkerRequest } from './worker';
 import StrategyWorker from './worker?worker&inline';
@@ -10,20 +11,30 @@ export interface Failure {
   message: string;
 }
 
-export interface Job {
-  result: Promise<{ table: PayoffTable } | { failure: Failure }>;
+type Outcome<T> = { value: T } | { failure: Failure };
+
+export interface Job<T> {
+  result: Promise<Outcome<T>>;
   cancel: () => void;
 }
 
-/** Plays all pairs in a fresh worker. A cancelled job never settles. */
-export function playAll(request: WorkerRequest): Job {
+type Request = Omit<WorkerRequest, 'kind'>;
+
+/** Plays all pairs and returns the payoff table. */
+export const playAll = (request: Request) => run<PayoffTable>({ ...request, kind: 'table' });
+
+/** Plays one match between the two given strategies and returns every move. */
+export const watchMatch = (request: Request) => run<Match>({ ...request, kind: 'match' });
+
+/** Runs in a fresh worker. A cancelled job never settles. */
+function run<T extends PayoffTable | Match>(request: WorkerRequest): Job<T> {
   const worker = new StrategyWorker();
   let timer = 0;
   const cancel = () => {
     clearTimeout(timer);
     worker.terminate();
   };
-  const result = new Promise<{ table: PayoffTable } | { failure: Failure }>((resolve) => {
+  const result = new Promise<Outcome<T>>((resolve) => {
     let current: string[] = [];
     const fail = (strategyId: string, message: string) => {
       cancel();
@@ -43,7 +54,7 @@ export function playAll(request: WorkerRequest): Job {
         watch();
       } else if (data.type === 'done') {
         cancel();
-        resolve({ table: data.table });
+        resolve({ value: data.value as T });
       } else {
         fail(data.strategyId, data.message);
       }
