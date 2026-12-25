@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultRules, getModel, MODELS } from '../src/engine/models';
-import { buildTable, StrategyError } from '../src/engine/payoff';
+import { buildTable, playMatch, StrategyError } from '../src/engine/payoff';
 import type { StrategySource } from '../src/engine/types';
 
 const table = (modelId: string, ids: string[], extra: StrategySource[] = [], mistakes = 0) => {
@@ -47,6 +47,38 @@ describe('payoffs from the book', () => {
     const { rows } = table('dilemma', ['tft', 'all-d']);
     expect(rows[0]).toEqual([3, 49 / 50]);
     expect(rows[1]).toEqual([54 / 50, 1]);
+  });
+});
+
+describe('newer strategies', () => {
+  it('Bourgeois never fights itself, and Hawks cannot invade it', () => {
+    const { rows } = table('hawk-dove', ['bourgeois', 'hawk', 'dove']);
+    expect(rows[0]).toEqual([25, -12.5, 32.5]);
+    expect(rows[1][0]).toBe(12.5);
+  });
+  it('the longer wait wins in a War of Attrition and both pay', () => {
+    const { rows } = table('attrition', ['quitter', 'wait-15', 'wait-30']);
+    expect(rows).toEqual([
+      [25, 0, 0],
+      [50, 10, -15],
+      [50, 35, -5],
+    ]);
+  });
+  it('a Deceiver is accepted by Coy females and leaves them the work', () => {
+    const { rows, cols } = table('sexes', ['coy', 'deceiver']);
+    expect([rows[0][0], cols[0][0]]).toEqual([-8, 12]);
+  });
+  it('Pavlov and Gradual make peace with Tit for Tat', () => {
+    expect(table('dilemma', ['pavlov', 'gradual', 'tft']).rows.flat()).toEqual(new Array(9).fill(3));
+  });
+  it('Gradual punishes the nth defection n times', () => {
+    const model = getModel('dilemma')!;
+    const code = 'function decide(ctx) { return [1, 6].includes(ctx.turn) ? "defect" : "cooperate"; }';
+    const gradual = model.strategies.find((s) => s.id === 'gradual')!;
+    const rules = { ...defaultRules(model), rounds: 11 };
+    const { moves } = playMatch(model, { strategies: [gradual, custom(code)], rules, mistakes: 0, seed: 1 });
+    const mine = moves.filter((m) => m.player === 0).map((m) => (m.move === 'defect' ? 'D' : 'C'));
+    expect(mine.join('')).toBe('CDCCCCDDCCC');
   });
 });
 
