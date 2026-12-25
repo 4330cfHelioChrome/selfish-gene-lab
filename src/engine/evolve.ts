@@ -97,20 +97,37 @@ function recolour(cells: Uint8Array, target: number[], rng: Rng) {
   }
 }
 
-function stepMixed(side: Side, rows: number[][], others: number[], env: Environment, rng: Rng, kin: number) {
+/** One generation of growth and mutation without chance. */
+function grow(shares: number[], rows: number[][], others: number[], env: Environment, kin: number) {
   const scale = env.selection / spread(rows);
   const payoff = rows.map(
     (row, i) => (1 - kin) * row.reduce((sum, v, j) => sum + v * others[j], 0) + (kin ? kin * row[i] : 0),
   );
-  side.payoff = side.shares.reduce((sum, s, i) => sum + s * payoff[i], 0);
   const best = Math.max(...payoff);
-  const grown = normalise(side.shares.map((s, i) => s * Math.exp(scale * (payoff[i] - best))));
-  const k = grown.length;
-  let shares = grown.map((s) => (1 - env.mutation) * s + env.mutation / k);
+  const grown = normalise(shares.map((s, i) => s * Math.exp(scale * (payoff[i] - best))));
+  return {
+    shares: grown.map((s) => (1 - env.mutation) * s + env.mutation / grown.length),
+    payoff: shares.reduce((sum, s, i) => sum + s * payoff[i], 0),
+  };
+}
+
+/** Where well-mixed populations with these shares are heading: the shares one generation later. */
+export function forecast(sides: number[][], table: PayoffTable, env: Environment): number[][] {
+  const [first, second] = sides;
+  if (!second) return [grow(first, table.rows, first, env, env.kin).shares];
+  // The sexes take turns, as in step().
+  const females = grow(first, table.rows, second, env, 0).shares;
+  return [females, grow(second, table.cols, females, env, 0).shares];
+}
+
+function stepMixed(side: Side, rows: number[][], others: number[], env: Environment, rng: Rng, kin: number) {
+  const grown = grow(side.shares, rows, others, env, kin);
+  side.payoff = grown.payoff;
+  let { shares } = grown;
   const n = side.cells.length;
   let counts: number[];
   if (env.chance) {
-    counts = new Array<number>(k).fill(0);
+    counts = new Array<number>(shares.length).fill(0);
     for (let i = 0; i < n; i++) counts[pick(shares, rng)]++;
     shares = counts.map((c) => c / n);
   } else {
@@ -183,8 +200,18 @@ export function step(pop: Population, table: PayoffTable, env: Environment) {
 
 /** Turns a random part of the population into the given strategy. */
 export function release(pop: Population, sideIndex: number, strategy: number, part: number) {
+  const { shares } = pop.sides[sideIndex];
+  remix(
+    pop,
+    sideIndex,
+    shares.map((s, i) => s * (1 - part) + (i === strategy ? part : 0)),
+  );
+}
+
+/** Gives a side new shares, replacing as few individuals as possible. */
+export function remix(pop: Population, sideIndex: number, shares: number[]) {
   const side = pop.sides[sideIndex];
-  side.shares = side.shares.map((s, i) => s * (1 - part) + (i === strategy ? part : 0));
+  side.shares = normalise(shares);
   recolour(side.cells, toCounts(side.shares, side.cells.length), pop.rng);
 }
 
