@@ -7,9 +7,8 @@ import { type Job, playAll } from '../runner';
 import { h } from './dom';
 
 const colours = HighlightStyle.define([
-  { tag: tags.keyword, color: 'var(--code-keyword)' },
-  { tag: tags.string, color: 'var(--code-string)' },
-  { tag: tags.number, color: 'var(--code-string)' },
+  { tag: tags.keyword, fontWeight: '700' },
+  { tag: tags.string, textDecoration: 'underline', textDecorationColor: 'var(--muted)' },
   { tag: tags.comment, color: 'var(--muted)', fontStyle: 'italic' },
 ]);
 
