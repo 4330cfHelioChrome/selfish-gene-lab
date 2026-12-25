@@ -6,6 +6,8 @@ export interface Side {
   shares: number[];
   /** Strategy index of every individual. Positions matter only on a grid. */
   cells: Uint8Array;
+  /** Average payoff in the generation that has just met. */
+  payoff: number;
 }
 
 export interface Population {
@@ -65,7 +67,7 @@ export function createPopulation(weights: number[][], env: Environment): Populat
       at += count;
     });
     shuffle(cells, rng);
-    return { shares, cells };
+    return { shares, cells, payoff: NaN };
   });
   return { generation: 0, sides, rng };
 }
@@ -100,6 +102,7 @@ function stepMixed(side: Side, rows: number[][], others: number[], env: Environm
   const payoff = rows.map(
     (row, i) => (1 - kin) * row.reduce((sum, v, j) => sum + v * others[j], 0) + (kin ? kin * row[i] : 0),
   );
+  side.payoff = side.shares.reduce((sum, s, i) => sum + s * payoff[i], 0);
   const best = Math.max(...payoff);
   const grown = normalise(side.shares.map((s, i) => s * Math.exp(scale * (payoff[i] - best))));
   const k = grown.length;
@@ -132,6 +135,7 @@ function stepGrid(side: Side, rows: number[][], env: Environment, rng: Rng) {
     for (let dy = -1; dy <= 1; dy++)
       for (let dx = -1; dx <= 1; dx++) if (dx || dy) score[at] += rows[old[at]][old[near(at, dx, dy)]] / 8;
   }
+  side.payoff = score.reduce((a, b) => a + b, 0) / n;
   const scale = (env.selection * 4) / spread(rows);
   const next = new Uint8Array(n);
   const weights = new Array<number>(9);
@@ -175,4 +179,18 @@ export function step(pop: Population, table: PayoffTable, env: Environment) {
     stepMixed(first, table.rows, first.shares, env, pop.rng, env.kin);
   }
   pop.generation++;
+}
+
+/** Turns a random part of the population into the given strategy. */
+export function release(pop: Population, sideIndex: number, strategy: number, part: number) {
+  const side = pop.sides[sideIndex];
+  side.shares = side.shares.map((s, i) => s * (1 - part) + (i === strategy ? part : 0));
+  recolour(side.cells, toCounts(side.shares, side.cells.length), pop.rng);
+}
+
+/** Puts a strategy on the given cells. */
+export function place(pop: Population, sideIndex: number, strategy: number, cells: number[]) {
+  const side = pop.sides[sideIndex];
+  for (const at of cells) side.cells[at] = strategy;
+  side.shares = countCells(side.cells, side.shares.length).map((c) => c / side.cells.length);
 }
