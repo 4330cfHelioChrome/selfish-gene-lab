@@ -17,7 +17,7 @@ let model: Model = MODELS[0];
 let setup: Omit<Setup, 'custom'>;
 /** The user's own strategies, by model. */
 const library: Record<string, StrategySource[]> = loadLibrary();
-/** Colour and shape of each active strategy. Kept until it is removed. */
+/** Shape and tone of each active strategy. Kept until it is removed. */
 let slots = new Map<string, number>();
 
 let table: PayoffTable | null = null;
@@ -707,6 +707,7 @@ $('speed').replaceChildren(
   ),
 );
 addEventListener('resize', () => paint());
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => paint());
 addEventListener('hashchange', () => openLink());
 
 if (!openLink()) openModel(MODELS[0]);
